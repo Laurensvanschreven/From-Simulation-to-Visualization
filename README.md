@@ -1,0 +1,125 @@
+# From Simulation to Visualization
+
+This repository presents the workflow I developed to create 3D animations for a recent presentation. My goal was to communicate complex concepts and visualize abstract data in an intuitive and engaging way, making them more accessible to less technical audiences.
+
+Although originally developed to visualize automated shuttle behaviour, the workflow can be adapted to other use cases, particularly for communicating simulation results, experimental data, or dynamic processes. In my case, the animations were primarily built from detailed map data and recorded vehicle trajectories.
+
+The README below explains how the workflow is structured, how the scenes are generated, and how you can adapt it to your own data. Feel free to use, modify, and extend the workflow for your own projects.
+
+If you find this work useful in your research or projects, please consider citing this repository.
+
+## Results
+
+A shuttle with a car cutting in, followed from behind:
+
+![cut-in](media/cut_in_behind.gif)
+
+| Intersection, fixed view | Pedestrian crossing, from ahead |
+|---|---|
+| ![intersection](media/intersection_fixed.gif) | ![pedestrian](media/pedestrian_ahead.gif) |
+
+The kinematic bicycle model, as a diagram and on the 3D shuttle driving the same turns:
+
+![bicycle model](media/bicycle_model.gif)
+
+Three road users from CSV files (`example`):
+
+![example](media/example_fixed.gif)
+
+The GIFs are rendered by `media/make.sh`.
+
+## What it does
+
+It renders road users driving over a map as an isometric 3D scene, as stills or videos.
+
+1. **Road.** The map's lanes, curbs and walkways (GeoJSON) and its markings, signs and traffic lights (OpenDRIVE) become a 3D block of road: asphalt, tiled walkways, curbs, grass, painted lines. Only the block around the scene is built (`scene.py`, `ground.py`, `grass.py`, `stencils.py`, `props.py`).
+2. **Road users.** Each road user is a track (positions over time) and a model (3D parts). Any number of them can share a scene (`road_users.py`).
+3. **Models.** The models are generated in code, with no model files. A body is the intersection of its side, top and front outlines, with rounded edges, meshed as a surface. Windows, lamps and wheels are added on top (`vehicles.py`). Bodies pitch when braking and accelerating (`tilt.py`).
+4. **Frame.** For every moment, the road users, their shadows and wheel trails are placed, and props pop up as they enter the block (`view.py`).
+5. **Video.** Frames are rendered in parallel and joined with ffmpeg (`animate.py`). `zoom.py` adds a zoom from the whole map into the scene.
+
+There are two camera views:
+- **Fixed:** a still block of the map.
+- **Following:** the block moves with the first road user, the subject, seen from `behind` or `ahead`.
+
+## Libraries
+
+- [PyVista](https://pyvista.org) (VTK): meshes, the vehicle surfaces from their distance fields, off-screen rendering
+- [Shapely](https://shapely.readthedocs.io): the 2D geometry of the road, walkways, grass, markings and shadows
+- [NumPy](https://numpy.org) and [SciPy](https://scipy.org): tracks, body pitch (smoothing) and finding a body's surface to lay its lamps and other parts on
+- [Matplotlib](https://matplotlib.org): the outlines of the letters painted on the road
+- [Pillow](https://python-pillow.org): frames and the flat map of the zoom
+- [ffmpeg](https://ffmpeg.org): frames to video
+- the tree models (OBJ) are read by a small reader of its own (`props.read_obj`)
+
+## Setup
+
+Requires [uv](https://docs.astral.sh/uv/) and ffmpeg. The map is read through the shuttle model's code, so put these next to this folder:
+
+- the [shuttle model repository](https://github.com/Laurensvanschreven/From-Proving-Ground-to-Simulation-A-Two-Dimensional-Behavior-Model-of-an-Automated-Shuttle), with the JRC data and the BME map as its README describes, or set `SHUTTLE_REPO` to its path
+
+`run.sh` runs any script in its own environment.
+
+## Examples
+
+```sh
+./run.sh still.py cut_in 20             # one frame  -> out/still_cut_in_20s.png
+./run.sh animate.py cut_in              # the video  -> out/cut_in.mp4
+./run.sh animate.py cut_in --view fixed # another view
+./run.sh zoom.py intersection           # zoom from the map into the scene
+```
+
+The scenes are listed in `scenes.py`: `cut_in`, `cut_in_087`, `intersection` and `pedestrian` come from JRC recordings.
+
+`example` uses tracks from CSV files, with three road users:
+
+```sh
+./run.sh example/make_tracks.py         # writes example/tracks/*.csv
+./run.sh animate.py example
+```
+
+`bicycle/` explains the kinematic bicycle model: on the left the model as a diagram with its symbols, on the right the 3D shuttle driving the same drive, its wheels steered the way they roll, with the turning center and its lines on the ground. The drive is made up and integrated with the model's equations, so it needs no recordings and no map. The parameters and the drive (steering and speed over time) are in `bicycle/bike.py`.
+
+```sh
+./run.sh bicycle/make.py                # the video  -> bicycle/out/bicycle_model.mp4
+./run.sh bicycle/make.py 9.5 26         # frames at those times
+```
+
+## Your own data
+
+**Tracks.** One CSV file per road user, in map coordinates:
+
+```
+t,x,y,yaw,speed
+0.00,858.50,1843.65,-1.5255,0.00
+```
+
+`t` is in s, `x` and `y` in m, `yaw` in rad (counterclockwise from east) and `speed` in m/s. `yaw` and `speed` are optional: without them they are worked out from the positions. Simulation output and recordings work the same way.
+
+**Scene.** Add an entry to `scenes.py`:
+
+```python
+"mine": dict(users=[dict(path="tracks/ego.csv", kind="shuttle"),
+                    dict(path="tracks/car.csv", kind="car", length=4.5, width=1.8)],
+             start=10.0, end=25.0, view="behind"),
+```
+
+**Models.** `kind` is a key of `road_users.MODELS`: `shuttle`, `car`, `cyclist`, `pedestrian`, `box`. To add a new kind, write a function that returns a `Model`, with its parts given as (mesh, color) pairs facing +x, and add it to `MODELS`. `box` is the simplest model to start from.
+
+**Map.** The road is built from the map in the shuttle model's format: GeoJSON lanes plus the OpenDRIVE file. For another map, change `scene.site` and `props.read_map`. Their output (shapes of road, walkway and grass, and sign positions) is all the rest of the pipeline uses.
+
+**Trees.** The trees on the grass are the OBJ files in `assets/trees/`, picked at random. Put other OBJ files there to change them.
+
+**Look.** All colors are in `colors.py`. View settings (camera angle, sun, trails, marker) are at the top of `view.py`.
+
+## Data
+
+The examples use the [JRC shuttle dataset](https://data.jrc.ec.europa.eu/dataset/670fbd31-27c9-461b-a500-101021360702), recorded by the European Commission's Joint Research Centre (JRC) at the ZalaZONE proving ground in Hungary, and the OpenDRIVE map of its Smart City module from [BME](https://auto.bme.hu/en/downloads/). Neither is part of this repository; download them as the [shuttle model's README](https://github.com/Laurensvanschreven/From-Proving-Ground-to-Simulation-A-Two-Dimensional-Behavior-Model-of-an-Automated-Shuttle) describes.
+
+## Citation
+
+See `CITATION.cff`, or use "Cite this repository" on GitHub.
+
+## License
+
+MIT, see `LICENSE`. The tree models in `assets/trees/` are included under the same license.

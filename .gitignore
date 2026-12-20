@@ -1,0 +1,6 @@
+out/
+example/tracks/
+__pycache__/
+.DS_Store
+bicycle/out/
+bicycle/cache/

@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use or build on this work, please cite this software."
+type: software
+authors:
+  - family-names: "van Schreven"
+    given-names: "Laurens"
+title: "From Simulation to Visualization"
+abstract: "A Python-based workflow for creating 3D animations and still images from map geometry and time-series trajectories, designed to make simulation results and experimental data accessible through visual storytelling."
+keywords:
+  - "3D animation"
+  - "simulation visualization"
+  - "trajectory data"
+  - "automated shuttles"
+license: MIT
