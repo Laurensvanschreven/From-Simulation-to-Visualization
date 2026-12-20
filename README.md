@@ -36,6 +36,10 @@ All twelve scenario types of the recordings as a moving grid, with a tour throug
 
 ![grid tour](media/grid_tour.gif)
 
+Simulation against reality: the shuttle model driving a recorded pedestrian crossing (solid), with the real shuttle as a see-through ghost:
+
+![simulation against the real shuttle](media/compare.gif)
+
 Model predictive control (MPC): the shuttle model's own plans, drawn out and applied in a loop on a grid (`mpc/loop.py`):
 
 ![mpc loop](media/mpc_loop.gif)
