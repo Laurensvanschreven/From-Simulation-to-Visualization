@@ -1,25 +1,31 @@
-"""Texture on the ground, all drawn by hand, not in the map: tiles on the walkways, specks in the asphalt."""
+"""Detail on the ground that the map does not have: rounded curb stones, tiled walkways and grains in the asphalt.
+
+Each is built once for the whole map area of a scene, in map coordinates, and mesh(x0, x1, y0, y1) returns only
+the part inside the visible block, cut off at the block's edges. Random choices use fixed seeds, so the same place
+looks the same in every frame and every render."""
 import numpy as np
 import pyvista as pv
 import shapely
 from shapely.geometry import LineString, box
 from shapely.ops import linemerge, substring, unary_union
 
-ROW, LENGTH, JOINT = .50, (.45, 1.25), .030      # depth of a row, shortest and longest tile, width of the cement [m]
-GROOVE = .012                                     # the cement lies this much lower than the tiles [m]
-CURB_W, CURB_ROUND = .24, .085                   # curb stones: width, radius of the round edges [m]
-STONE, SEAM = 1.2, .025                          # length of a curb stone, gap to the next [m]
-SPECKS, SPECK = 22, (.018, .050)                 # per m2; smallest and largest radius [m]
+ROW, LENGTH, JOINT = .50, (.45, 1.25), .030      # tiles: width of a row, shortest and longest tile, joint width [m]
+GROOVE = .012                                     # how much lower the joints lie than the tiles [m]
+CURB_W, CURB_ROUND = .24, .085                   # curb stones: width, radius of their rounded top edges [m]
+STONE, SEAM = 1.2, .025                          # curb stones: length, gap between two stones [m]
+SPECKS, SPECK = 22, (.018, .050)                 # asphalt grains: number per square meter, smallest and largest size [m]
 
 
 def lines_of(g):
+    """The lines in a shapely geometry of any type, leaving out pieces shorter than 0.3 m."""
     if g.geom_type == "LineString":
         return [g] if g.length > .3 else []
     return [q for p in getattr(g, "geoms", []) for q in lines_of(p)]
 
 
 def even(line, step=.15, window=5):
-    """A line with evenly spaced points, its small kinks (joints between map pieces) smoothed out."""
+    """The points of a line, spaced `step` meters apart and smoothed with a moving average over `window` points, to
+    remove the small kinks where pieces of the map meet. Closed lines stay closed."""
     n = max(int(round(line.length / step)), 2)
     p = np.array([line.interpolate(s).coords[0] for s in np.linspace(0, line.length, n + 1)])
     ring = np.hypot(*(p[0] - p[-1])) < .01
@@ -35,22 +41,24 @@ def even(line, step=.15, window=5):
 
 
 def normals(p):
+    """Unit vectors perpendicular to a line of points p (n x 2), pointing to its left."""
     t = np.gradient(p, axis=0)
     t /= np.maximum(np.hypot(*t.T), 1e-9)[:, None]
     return np.column_stack([-t[:, 1], t[:, 0]])
 
 
 def inward(p, area):
-    """Normals of line p on the side where `area` is."""
+    """Unit vectors perpendicular to the line p, pointing to the side where `area` lies."""
     n = normals(p)
     side = [shapely.contains_xy(area, *(p + s * .12 * n).T).mean() for s in (1, -1)]
     return n if side[0] >= side[1] else -n
 
 
 class Curb:
-    """Rounded curb stones along the edges of a paved area, like a tube."""
+    """Curb stones along the edge of a walkway: a rounded profile swept along the edge, cut into stones."""
     def __init__(self, edges, paved, top):
-        """edges: lines along the paved area's border; the stones lie just inside it."""
+        """edges: the lines along which the curb runs; paved: the walkway, to find on which side of the edges the
+        stones lie; top: the height of the curb's top [m]."""
         self.stones, shapes = [], []
         for line in lines_of(linemerge(edges) if edges.geom_type != "LineString" else edges):
             p = even(line)
@@ -61,13 +69,14 @@ class Curb:
                 self.stones.append(substring(mid, a + SEAM / 2, b - SEAM / 2))
         self.shape = unary_union(shapes)
         self.box = np.array([s.bounds for s in self.stones])
-        # the profile, from one foot over the round top to the other
+        # the cross section of a stone, from one foot over the rounded top to the other
         r, w = CURB_ROUND, CURB_W / 2
         a = np.linspace(np.pi, np.pi / 2, 5)
         left = np.column_stack([-w + r + r * np.cos(a), top - r + r * np.sin(a)])
         self.profile = np.vstack([[-w, -.05], left, left[::-1] * (-1, 1), [w, -.05]])
 
     def mesh(self, x0, x1, y0, y1):
+        """The stones inside the block as one mesh, or None. Stones crossing its edge are cut off there."""
         area, points, faces, n, k = box(x0, y0, x1, y1), [], [], 0, len(self.profile)
         b = self.box
         for i in np.flatnonzero((b[:, 2] > x0) & (b[:, 0] < x1) & (b[:, 3] > y0) & (b[:, 1] < y1)):
@@ -77,26 +86,30 @@ class Curb:
                 p = p[np.r_[True, np.hypot(*np.diff(p, axis=0).T) > 1e-4]]
                 if len(p) < 2:
                     continue
-                q = p[:, None] + normals(p)[:, None] * self.profile[None, :, :1]
+                q = p[:, None] + normals(p)[:, None] * self.profile[None, :, :1]     # the profile at every point
                 if not whole:
                     q = np.clip(q, (x0, y0), (x1, y1))
                 z = np.broadcast_to(self.profile[:, 1], (len(p), k))
                 points.append(np.dstack([q, z]).reshape(-1, 3))
                 g = n + np.arange(len(p) * k).reshape(len(p), k)
                 f = np.stack([g[:-1, :-1], g[1:, :-1], g[1:, 1:], g[:-1, 1:]], -1).reshape(-1, 4)
-                faces += [np.column_stack([np.full(len(f), 4), f]).ravel(), [k, *g[0]], [k, *g[-1][::-1]]]
+                faces += [np.column_stack([np.full(len(f), 4), f]).ravel(), [k, *g[0]], [k, *g[-1][::-1]]]   # sides, ends
                 n += len(p) * k
         return pv.PolyData(np.vstack(points), np.hstack(faces)) if points else None
 
 
 def lines_of_any(g):
+    """Like lines_of, but keeps pieces down to 1 cm (for stones cut at the block's edge)."""
     return [g] if g.geom_type == "LineString" and g.length > .01 else [q for p in getattr(g, "geoms", []) for q in lines_of_any(p)]
 
 
 class Tiles:
-    """Raised tiles in rows along the road's curb, of random length, with lower cement between them."""
+    """Walkway tiles: rows parallel to the curb, tiles of random length, joints between them a little lower.
+    Corners the rows do not reach are filled with straight rows. Tiles come in three shades, mostly the first."""
     def __init__(self, edges, inner, solid, low, top):
-        """edges: the road side of the walkway, inner: what to pave, solid: function (shape, z0, z1) -> mesh."""
+        """edges: the curb side of the walkway, along which the rows run; inner: the area to pave;
+        solid: a function (shape, z0, z1) -> mesh that makes a flat shape into a block; low, top: the heights of the
+        bottom and top of a tile [m]."""
         self.solid, self.low, self.top = solid, low, top
         rng, shapes = np.random.default_rng(5), []
         lines = [even(s) for s in lines_of(linemerge(edges) if edges.geom_type != "LineString" else edges)]
@@ -105,9 +118,10 @@ class Tiles:
             nrm, s = inward(p, inner.buffer(CURB_W + .1)), np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
 
             def at(a, d):
+                """Points a meters along the edge and d meters into the walkway."""
                 return np.column_stack([np.interp(a, s, p[:, i] + d * nrm[:, i]) for i in (0, 1)])
             cuts = None
-            for row in range(int(8 / ROW)):
+            for row in range(int(8 / ROW)):              # rows up to 8 m from the curb
                 d0 = CURB_W + row * ROW
                 cuts = random_cuts(rng, s[-1], cuts)
                 a0, a1 = np.clip(cuts[:-1] + JOINT / 2, 0, s[-1]), np.clip(cuts[1:] - JOINT / 2, 0, s[-1])
@@ -115,9 +129,10 @@ class Tiles:
                 q = shapely.polygons(np.stack([at(a0, u), at(a1, u), at(a1, v), at(a0, v)], 1))
                 c = shapely.centroid(q)
                 ok = shapely.is_valid(q) & (shapely.area(q) > .01) & shapely.intersects(q, inner)
+                # keep tiles that are valid, inside the walkway, and still in their row where edges come together
                 ok &= np.abs(shapely.distance(c, near) - (u + v) / 2) < .08
                 shapes.append(q[ok])
-        # wide or far corners the rows do not reach: straight rows
+        # what the rows do not reach (wide corners, far from the curb): straight rows along x
         rest = inner.difference(unary_union(np.concatenate(shapes)).buffer(JOINT)).buffer(-.12).buffer(.12)
         x0, y0, x1, y1 = rest.bounds if not rest.is_empty else (0, 0, 0, 0)
         cuts, rows = None, []
@@ -131,11 +146,11 @@ class Tiles:
         q = shapely.intersection(np.concatenate(shapes), inner.buffer(-JOINT / 2))
         q = q[shapely.area(q) > .004]
         self.q, self.box = q, shapely.bounds(q)
-        self.tone = rng.choice(3, len(q), p=(.55, .27, .18))
-        self.made = [solid(g, low, top) for g in q]
+        self.tone = rng.choice(3, len(q), p=(.55, .27, .18))     # which of the three shades each tile has
+        self.made = [solid(g, low, top) for g in q]               # every tile as a block, built once
 
     def mesh(self, x0, x1, y0, y1):
-        """One mesh per tone."""
+        """The tiles inside the block: one mesh (or None) per shade. Tiles crossing the block's edge are cut there."""
         b, area = self.box, box(x0, y0, x1, y1)
         seen = (b[:, 2] > x0) & (b[:, 0] < x1) & (b[:, 3] > y0) & (b[:, 1] < y1)
         whole = (b[:, 0] >= x0) & (b[:, 2] <= x1) & (b[:, 1] >= y0) & (b[:, 3] <= y1)
@@ -149,7 +164,8 @@ class Tiles:
 
 
 def random_cuts(rng, length, before):
-    """Where the tiles of a row end; joints stay away from those of the row before."""
+    """Where the tiles of a row of `length` meters end, at random tile lengths. The joints keep at least 14 cm away
+    from the joints of the row before, as in a real running bond."""
     out = [-rng.uniform(0, LENGTH[0])]
     while out[-1] < length:
         options = out[-1] + rng.uniform(*LENGTH, 12)
@@ -160,7 +176,7 @@ def random_cuts(rng, length, before):
 
 
 def joined(parts):
-    """Many small meshes as one (much faster than pv.merge)."""
+    """Many small meshes as one, much faster than pv.merge; None for none."""
     if not parts:
         return None
     faces, n = [], 0
@@ -176,7 +192,7 @@ def joined(parts):
 
 
 class Specks:
-    """Small irregular four-cornered grains, fixed to the map."""
+    """Small irregular grains on the asphalt, each a four-cornered flat shape, scattered at random over `road`."""
     def __init__(self, road, seed):
         rng = np.random.default_rng(seed)
         x0, y0, x1, y1 = road.bounds
@@ -188,6 +204,7 @@ class Specks:
         self.shape = np.stack([r * np.cos(a), r * np.sin(a)], 2)
 
     def mesh(self, x0, x1, y0, y1, z):
+        """The grains inside the block, at height z, as one mesh, or None."""
         x, y = self.p.T
         m = SPECK[1] * 1.3
         k = (x > x0 + m) & (x < x1 - m) & (y > y0 + m) & (y < y1 - m)

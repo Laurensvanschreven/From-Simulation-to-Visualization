@@ -1,4 +1,7 @@
-"""Left half: the kinematic bicycle model as in the paper (Fig. 2, bottom), following the drive. Symbols only."""
+"""The left half of the bicycle model animation: the model as a 2D diagram seen from above, drawn with matplotlib,
+in the notation of the paper (its Fig. 2): the no-slip point I, the center G, the wheelbase L and offset e, the
+steering angle delta, the speed v, the yaw rate, and the turning center (ICR) with its radius R = 1/kappa. The view
+follows the shuttle."""
 import matplotlib
 
 matplotlib.use("Agg")
@@ -12,19 +15,21 @@ from bike import (BODY, E, GHOST, GLASS, INK, L, LENGTH, PATH, STEER, TURN, WHEE
 
 plt.rcParams.update({"font.family": "serif", "mathtext.fontset": "cm", "font.size": 34})
 
-PANEL = (960, 1080)
-HALF = 7.8                        # half the panel's height [m]
-GRID, GRID_COLOR = 2.0, "#e6e8ec"
-FOLLOW = .6                       # the view follows the shuttle this many seconds behind: smooth
+PANEL = (960, 1080)               # the size of this half [px]
+HALF = 7.8                        # the map distance from the middle of the panel to its top edge [m]
+GRID, GRID_COLOR = 2.0, "#e6e8ec" # background grid: spacing [m] and color
+FOLLOW = .6                       # the view follows the shuttle smoothed over this many seconds, so it does not jerk
 
 
 def rect(center, angle, size, **kw):
+    """A rectangle patch of size (length, width) at `center`, turned to `angle` [rad]."""
     a, b = size[0] / 2, size[1] / 2
     u, n = heading(angle), left_of(angle)
     return Patch([center + x * u + y * n for x, y in ((-a, -b), (a, -b), (a, b), (-a, b))], closed=True, **kw)
 
 
 def outline(G, psi):
+    """The shuttle seen from above at center G and heading psi: (body outline, [front and rear window outlines])."""
     shape = box(-LENGTH / 2, -WIDTH / 2, LENGTH / 2, WIDTH / 2).buffer(-.32).buffer(.32, quad_segs=8)
     glass = [box(LENGTH / 2 - .62, -WIDTH / 2 + .2, LENGTH / 2 - .22, WIDTH / 2 - .2),
              box(-LENGTH / 2 + .22, -WIDTH / 2 + .2, -LENGTH / 2 + .55, WIDTH / 2 - .2)]
@@ -34,12 +39,14 @@ def outline(G, psi):
 
 
 def follow(motion, t):
-    """Where the view looks: the center G, smoothed over the last FOLLOW seconds."""
+    """The middle of the view at time t: the shuttle's center G, averaged over the last FOLLOW seconds."""
     ts = np.linspace(max(t - FOLLOW, 0), t, 12)
     return np.mean([motion.at(x)[0] + E * heading(motion.at(x)[1]) for x in ts], axis=0)
 
 
 def measure(ax, p0, p1, side, label, gap=.5):
+    """A dimension line from p0 to p1, as in a technical drawing: offset by `side` [m] (its sign picks the side),
+    with arrows at both ends, extension lines, and `label` in the middle."""
     d = (p1 - p0) / np.linalg.norm(p1 - p0)
     n = np.array([-d[1], d[0]]) * np.sign(side)
     a, b = p0 + abs(side) * n, p1 + abs(side) * n
@@ -51,6 +58,7 @@ def measure(ax, p0, p1, side, label, gap=.5):
 
 
 def picture(motion, t):
+    """The diagram at time t as an RGB image of PANEL size."""
     fig = plt.figure(figsize=(PANEL[0] / 100, PANEL[1] / 100), dpi=100)
     ax = fig.add_axes([0, 0, 1, 1])
     ax.set_axis_off()
@@ -68,13 +76,14 @@ def picture(motion, t):
     I, psi, delta, v, _ = motion.at(t)
     G, F, icr = geometry(I, psi, delta)
     u, n = heading(psi), left_of(psi)
-    turning = min(1., abs(np.degrees(delta)) / 2.)             # the turning center shows from 2 deg on
+    turning = min(1., abs(np.degrees(delta)) / 2.)             # the turning center fades in up to 2 deg steering
     moving = min(1., v / .4)
 
-    # where I has been
+    # the path I has driven so far
     ax.plot(motion.p[:k + 1:6, 0], motion.p[:k + 1:6, 1], color=PATH, lw=3.4, solid_capstyle="round", zorder=1)
 
-    # the turning center, its radius, the circle I drives on, and every wheel's line to it
+    # the turning center, its radius to I, the circle I drives on, and a line from every wheel to it (each wheel
+    # rolls square to its line)
     if icr is not None and turning > 0:
         R = L / np.tan(delta)
         ax.add_patch(Circle(icr, abs(R), fill=False, color=TURN, lw=1.4, linestyle=(0, (6, 5)), alpha=.45 * turning,
@@ -90,7 +99,7 @@ def picture(motion, t):
         ax.text(*((I + icr) / 2 - .75 * u), r"$R = 1/\kappa$", color=TURN, ha="center", va="center", fontsize=30,
                 alpha=turning, zorder=8)
 
-    # the body, the real wheels turned the way they roll, the single track
+    # the body, the four real wheels turned the way they roll, and the model's single track (I to F)
     body, glass = outline(G, psi)
     ax.add_patch(Patch(body, closed=True, facecolor=BODY, edgecolor=GHOST, lw=2.2, zorder=2))
     for g in glass:
@@ -107,7 +116,7 @@ def picture(motion, t):
     measure(ax, I, F, -(WIDTH / 2 + 1.25), "$L$")
     measure(ax, I, G, WIDTH / 2 + .35, "$e$", gap=.38)
 
-    # delta at the front wheel
+    # the steering angle delta at the front virtual wheel
     ax.plot(*np.column_stack([F, F + 1.3 * u]), color=STEER, lw=1.2, zorder=6)
     lo, hi = sorted((np.degrees(psi), np.degrees(psi + delta)))
     if hi - lo > .3:
@@ -116,7 +125,7 @@ def picture(motion, t):
     ax.text(*(F + 1.5 * u + .45 * side * n), r"$\delta$", color=STEER, ha="center", va="center", fontsize=34,
             zorder=8)
 
-    # the speed at I, and the yaw rate around G
+    # the speed v at I, and the yaw rate as a curved arrow around G
     if moving > 0:
         tip = I + (.5 + .45 * v) * u
         ax.add_patch(FancyArrowPatch(I, tip, arrowstyle="-|>", mutation_scale=24, lw=3, color=INK, shrinkA=0,
@@ -125,7 +134,7 @@ def picture(motion, t):
     yaw = v / L * np.tan(delta)
     if abs(yaw) > .02:
         a = min(1., abs(yaw) / .08)
-        r, start = .5, np.degrees(psi) - 90 - 55 * np.sign(yaw)          # on the right of the body, around G
+        r, start = .5, np.degrees(psi) - 90 - 55 * np.sign(yaw)          # the arc: radius [m], start angle [deg]
         sweep = 110 * np.sign(yaw)
         hub = G - .62 * n
         pts = [hub + r * heading(np.radians(start + sweep * f)) for f in np.linspace(0, 1, 24)]

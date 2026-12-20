@@ -18,6 +18,10 @@ A shuttle with a car cutting in, followed from behind:
 |---|---|
 | ![intersection](media/intersection_fixed.gif) | ![pedestrian](media/pedestrian_ahead.gif) |
 
+A zoom from the whole map into a scene (`zoom.py`): the flat map, the dissolve into 3D, and the camera tilting into the scene:
+
+![zoom](media/intersection_zoom.gif)
+
 The kinematic bicycle model, as a diagram and on the 3D shuttle driving the same turns:
 
 ![bicycle model](media/bicycle_model.gif)
@@ -55,11 +59,45 @@ There are two camera views:
 
 ## Setup
 
-Requires [uv](https://docs.astral.sh/uv/) and ffmpeg. The map is read through the shuttle model's code, so put these next to this folder:
+You need [uv](https://docs.astral.sh/uv/) and [ffmpeg](https://ffmpeg.org). The road is read through the code of the [shuttle model](https://github.com/Laurensvanschreven/From-Proving-Ground-to-Simulation-A-Two-Dimensional-Behavior-Model-of-an-Automated-Shuttle), so that repository and its data sit next to this one.
 
-- the [shuttle model repository](https://github.com/Laurensvanschreven/From-Proving-Ground-to-Simulation-A-Two-Dimensional-Behavior-Model-of-an-Automated-Shuttle), with the JRC data and the BME map as its README describes, or set `SHUTTLE_REPO` to its path
+1. Create a folder for everything, for example `workspace/`, and clone both repositories into it:
 
-`run.sh` runs any script in its own environment.
+   ```bash
+   mkdir workspace
+   cd workspace
+   git clone https://github.com/Laurensvanschreven/From-Simulation-to-Visualization.git
+   git clone https://github.com/Laurensvanschreven/From-Proving-Ground-to-Simulation-A-Two-Dimensional-Behavior-Model-of-an-Automated-Shuttle.git
+   ```
+
+2. Set up the shuttle model as its README describes: download the JRC data and the BME map into `workspace/` (step 2), install it (step 3) and build its caches (step 4).
+
+The workspace then looks like this:
+
+```text
+workspace/
+├── From-Simulation-to-Visualization/     # this repository
+│   ├── run.sh                            # runs any script: ./run.sh <script> ...
+│   ├── scenes.py                         # the scenes, by name
+│   ├── assets/
+│   │   ├── trees/                        # tree models (OBJ)
+│   │   └── models/                       # the vehicles and props as OBJ files
+│   ├── example/                          # road users from CSV files
+│   ├── bicycle/                          # the bicycle model animation
+│   ├── blender/                          # optional ray-traced stills
+│   └── out/                              # renders appear here
+├── From-Proving-Ground-to-Simulation-A-Two-Dimensional-Behavior-Model-of-an-Automated-Shuttle/
+│   └── cache/                            # built in step 2
+├── JRC_shuttle_scenario_v2/              # recordings
+│   ├── cut_in/
+│   └── ...
+└── SmartCity_SC/                         # map
+    └── UTM33N_EPSG_25833/
+        ├── SC_ODR14-250225_V01.geojson
+        └── SC_ODR14-250225_V01.xodr
+```
+
+`run.sh` installs everything a script needs in a temporary environment and runs it, so nothing else has to be installed. If the shuttle model is somewhere else, set `SHUTTLE_REPO` to its folder.
 
 ## Examples
 
@@ -67,7 +105,7 @@ Requires [uv](https://docs.astral.sh/uv/) and ffmpeg. The map is read through th
 ./run.sh still.py cut_in 20             # one frame  -> out/still_cut_in_20s.png
 ./run.sh animate.py cut_in              # the video  -> out/cut_in.mp4
 ./run.sh animate.py cut_in --view fixed # another view
-./run.sh zoom.py intersection           # zoom from the map into the scene
+./run.sh zoom.py intersection           # zoom from the map into the scene, then the scene
 ```
 
 The scenes are listed in `scenes.py`: `cut_in`, `cut_in_087`, `intersection` and `pedestrian` come from JRC recordings.

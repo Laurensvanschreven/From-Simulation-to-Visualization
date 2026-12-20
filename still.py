@@ -1,4 +1,9 @@
-"""One still:  ./run.sh still.py <scene> <time> [view]      (the scenes: scenes.py)"""
+"""Renders a single frame of a scene to a PNG file.
+
+    ./run.sh still.py <scene> <time> [view]
+
+scene: a name from scenes.py; time: the moment to show, in seconds of the recording; view: optionally "behind",
+"ahead" or "fixed" instead of the scene's own view. The image is written to out/."""
 import os
 import sys
 from PIL import Image

@@ -1,5 +1,12 @@
-"""Signs, posts and traffic lights at their places in the OpenDRIVE map, and random small trees.
-Every prop: (mesh with colors, (x, y) of its foot). Meshes are relative to the foot."""
+"""Props: everything that stands along the road.
+
+- traffic signs, posts and traffic lights, built in code and placed where the OpenDRIVE map has them (roadside)
+- trees, read from the OBJ files in assets/trees and scattered over the grass at random (trees)
+- bus shelters and benches, built in code and placed at the bus stops listed in scene.PADS (bus_stop)
+
+A prop is (mesh, (x, y)): a mesh with its own colors ("rgb"), built around its foot at the origin, and the place of
+its foot in map coordinates. view.py moves it there and lets it pop in and out at the edge of the visible block.
+The building blocks (boxes, tubes, plates) are simple, so new props are easy to add."""
 import functools
 import math
 import os
@@ -14,13 +21,14 @@ import colors
 import scene
 from figures.draw.opendrive_marks import XODR_PATH, reference_line, to_local
 
-FT = 0.3048
-TREES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "trees")   # OBJ files with their MTL
-TREE_SIZE = 1.0                              # 1: as in the files, 2.2 to 4.8 m tall
-TREE_SPACING, TREE_MARGIN = 4.2, 1.5         # between trees, and from the edge of the grass [m]
+FT = 0.3048                                  # meters per foot: some sizes in the map's names are in feet
+TREES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "trees")   # the tree models (OBJ + MTL)
+TREE_SIZE = 1.0                              # scale of the trees; 1 is as in the files (2.2 to 4.8 m tall)
+TREE_SPACING, TREE_MARGIN = 4.2, 1.5         # least distance between trees, and from the edge of the grass [m]
 
 
 def colored(mesh, color):
+    """The mesh as triangles, all in one color, stored per point as "rgb" (so meshes can be merged)."""
     mesh = mesh.extract_surface(algorithm=None).triangulate() if not isinstance(mesh, pv.PolyData) else mesh.triangulate()
     mesh.clear_data()
     c = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
@@ -29,19 +37,21 @@ def colored(mesh, color):
 
 
 def tube(a, b, r, color):
+    """A cylinder of radius r from point a to point b."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     return colored(pv.Cylinder(center=(a + b) / 2, direction=b - a, radius=r,
                                height=np.linalg.norm(b - a), resolution=20), color)
 
 
 def plate(shape, x0, x1, color):
-    """A flat shape (y to the right, z up, seen from the front) as a plate facing +x."""
+    """A flat shape, drawn as seen from the front (y to the right, z up), as a plate from x0 to x1 facing +x."""
     m = scene.prism(shape, x0, max(x1, x0 + .021))
     m.points = m.points[:, [2, 0, 1]]
     return colored(m, color)
 
 
 def text(s, height):
+    """The text s as a thin 3D mesh of the given height, centered at the origin, facing +x."""
     m = pv.Text3D(s, depth=.012, height=height)
     c = np.array(m.center)
     m.points = (m.points - c)[:, [2, 0, 1]]
@@ -49,7 +59,9 @@ def text(s, height):
 
 
 def face(name, size):
-    """The sign's front, centered at the origin, facing +x."""
+    """The parts of a traffic sign, centered at the origin and facing +x, recognized from its name in the map
+    (yield, warning, priority road, speed limit, no entry, stop, mandatory direction, parking, bus, or a blue sign
+    with an arrow); size is its width [m]."""
     h = size / 2
     square, disc = box(-h, -h, h, h), Point(0, 0).buffer(h)
     arrow = Polygon([(-.05, -.2), (.05, -.2), (.05, .04), (.15, .04), (0, .22), (-.15, .04), (-.05, .04)])
@@ -66,7 +78,7 @@ def face(name, size):
         s = 1 if "yield" not in n else -1
         tri = Polygon([(-h, -s * .5 * h), (h, -s * .5 * h), (0, s * 1.2 * h)])
         return [back(tri), plate(tri, .0, .021, R), plate(tri.buffer(-.075, join_style="mitre"), .02, .041, W)]
-    if "highway" in n:                                # read as priority road: a yellow diamond
+    if "highway" in n:                                # priority road: a yellow diamond
         d = Polygon([(-h, 0), (0, -h), (h, 0), (0, h)])
         return [back(d), plate(d, .0, .021, W), plate(d.buffer(-.07, join_style="mitre"), .02, .041, colors.SIGN_YELLOW)]
     if "maximum_speed" in n:
@@ -85,7 +97,8 @@ def face(name, size):
 
 
 def lights(n, height):
-    """A traffic light facing +x, centered at the origin; not lit: the recording has no signal state."""
+    """A traffic light with n lamps (2 or 3), facing +x, centered at the origin. No lamp is lit, because the data
+    does not say which light was showing."""
     w = height / n * .9
     out = [colored(pv.Box((-.12, .10, -w / 2, w / 2, -height / 2, height / 2)), colors.SIGNAL_BOX)]
     shades = (colors.SIGNAL_RED, colors.SIGNAL_AMBER, colors.SIGNAL_GREEN) if n == 3 else (colors.SIGNAL_RED, colors.SIGNAL_GREEN)
@@ -96,7 +109,8 @@ def lights(n, height):
 
 
 def read_map():
-    """(name, x, y, z, height, yaw) of every signal and post in the map."""
+    """Every sign, traffic light and post in the OpenDRIVE map as (name, x, y [map m], height above the ground of its
+    bottom [m], its own height [m], the direction its front faces [rad])."""
     out = []
     for road in ET.parse(XODR_PATH).getroot().findall("road"):
         ss, xy, h = reference_line(road)
@@ -109,21 +123,24 @@ def read_map():
             p = np.array([[np.interp(s, ss, xy[:, 0]) - t * math.sin(a), np.interp(s, ss, xy[:, 1]) + t * math.cos(a)]])
             q = to_local(np.vstack([p, p + [[math.cos(a), math.sin(a)]]]))
             a = math.atan2(*(q[1] - q[0])[::-1])
-            # the map's heading points along the traffic the sign is for; the front looks back at it
+            # the map's heading points along the traffic a sign is for, so the sign's front faces the other way
             yaw = a + float(o.get("hOffset") or o.get("hdg") or 0) + math.pi
             out.append((name, *q[0], float(o.get("zOffset") or 0), float(o.get("height") or .6), yaw))
     return out
 
 
-# traffic lights left out here: the junction of the intersection scene, where the shuttle yields as at an
-# unsignalized junction; its lights would only confuse (x0, x1, y0, y1) [map m]
+# areas where the map's traffic lights are not drawn, (x0, x1, y0, y1) [map m]: the junction of the "intersection"
+# scene, where the shuttle yields as at a junction without traffic lights, so drawn lights would only confuse
 NO_LIGHTS = ((733., 798., 1646., 1693.),)
 
 
 def roadside(area):
+    """The signs and traffic lights of the map within 15 m of `area`, as props: each post with everything mounted on
+    it (signs, lights, mast arms) as one mesh, its foot at the post."""
     items = [i for i in read_map() if Point(i[1], i[2]).distance(area) < 15]
     items = [i for i in items if not (i[0].startswith("Signal_") and
                                       any(x0 <= i[1] <= x1 and y0 <= i[2] <= y1 for x0, x1, y0, y1 in NO_LIGHTS))]
+    # first the posts; then every sign and light is mounted on the nearest post
     posts = [i for i in items if "post_" in i[0].lower() and not i[0].startswith(("Signal_3", "Signal_2"))]
     groups = {k: [] for k in range(len(posts))}
     where = np.array([(p[1], p[2]) for p in posts])
@@ -133,7 +150,7 @@ def roadside(area):
         groups[k].append(tube((0, 0, 0), (0, 0, z + h), .09 if tall[k] else .05 if big else .04, colors.POST))
     for name, x, y, z, h, yaw in items:
         d = np.hypot(*(where - (x, y)).T)
-        if name.startswith("Signal_MastArm"):
+        if name.startswith("Signal_MastArm"):     # a horizontal arm over the road, from a tall post
             length = float(name.split("_")[-1][:-2]) * FT
             k = int(np.argmin(np.where(tall, np.abs(d - length / 2), np.inf)))
             end = 2 * (np.array([x, y]) - where[k])
@@ -144,7 +161,8 @@ def roadside(area):
             if d[k] > 1:
                 continue
             off = .06
-        elif name.startswith(("Signal_3", "Signal_2")):
+        elif name.startswith(("Signal_3", "Signal_2")):   # a traffic light with 3 or 2 lamps; high ones hang
+                                                          # from a mast arm
             n = int(name[7])
             high = z > 5
             k = int(np.argmin(np.where(tall, d, np.inf))) if high else int(np.argmin(d))
@@ -160,8 +178,8 @@ def roadside(area):
 
 
 def read_obj(path):
-    """A triangle mesh from an OBJ file, each triangle in the diffuse color (Kd) of its material in the MTL file
-    named in it, as cell data "rgb". OBJ is y up: turned to z up."""
+    """A triangle mesh from an OBJ file, with the color of each triangle (the diffuse color Kd of its material in the
+    MTL file the OBJ names) as cell data "rgb". OBJ files are y up; the mesh is turned to z up."""
     folder, colors_of, points, faces, rgb, color = os.path.dirname(path), {}, [], [], [], (128, 128, 128)
     for line in open(path):
         w = line.split()
@@ -192,13 +210,15 @@ def read_obj(path):
 
 @functools.lru_cache(maxsize=None)
 def models():
+    """The tree models in TREES, read once."""
     return [read_obj(os.path.join(TREES, f)) for f in sorted(os.listdir(TREES)) if f.endswith(".obj")]
 
 
 def tree(rng):
+    """One of the tree models at random, a little larger or smaller and turned at random."""
     kinds = models()
     m = kinds[rng.integers(len(kinds))].scale(TREE_SIZE * rng.uniform(.88, 1.12)).rotate_z(rng.uniform(0, 360))
-    # every triangle its own corners: flat colors
+    # give every triangle its own corners, so each face keeps one flat color in the low-poly style
     rgb = np.repeat(m.cell_data["rgb"], 3, axis=0)
     flat = pv.PolyData(m.points[m.faces.reshape(-1, 4)[:, 1:].ravel()],
                        np.hstack([[3, 3 * k, 3 * k + 1, 3 * k + 2] for k in range(m.n_cells)]))
@@ -207,14 +227,15 @@ def tree(rng):
 
 
 def block_(x0, x1, y0, y1, z0, z1, color):
+    """A box from (x0, y0, z0) to (x1, y1, z1)."""
     return colored(pv.Box((x0, x1, y0, y1, z0, z1)), color)
 
 
 def bench(x=0., y=0., length=1.8):
-    """A bench looking to +x, its back at x - 0.25."""
+    """The parts of a bench facing +x, its middle at (x, y), length [m] long; the backrest is at about x - 0.25."""
     h, W, K = length / 2, colors.WOOD, colors.SHELTER
     out = [block_(x - .22 + .16 * i, x - .09 + .16 * i, y - h, y + h, .42, .47, W) for i in range(3)]
-    out += [block_(x - .24, x - .20, y - h, y + h, z, z + .12, W) for z in (.58, .75)]      # in front of the posts
+    out += [block_(x - .24, x - .20, y - h, y + h, z, z + .12, W) for z in (.58, .75)]      # backrest boards
     for s in (-1, 1):
         c = y + s * (h - .25)
         out += [block_(x - .29, x + .20, c - .03, c + .03, .36, .42, K), block_(x - .29, x - .23, c - .03, c + .03, 0, .42, K),
@@ -223,7 +244,9 @@ def bench(x=0., y=0., length=1.8):
 
 
 def shelter():
-    """(parts, panes) of a bus shelter open to +x: dark frame, glass back, a poster case on its left end (-y), a bench."""
+    """A bus shelter open to +x, about 4.1 m long: (its parts, its glass panes). The parts are the roof, posts and
+    frame, a poster case at one end (-y), a bench inside and a bin beside it. The panes are kept apart so they can be
+    drawn see-through."""
     L, D, H, K = 2.05, .72, 2.42, colors.SHELTER
     out = [block_(-D - .08, D + .22, -L - .1, L + .1, H, H + .11, K)]
     for y in (-L, -L / 3, L / 3, L):
@@ -246,8 +269,8 @@ def shelter():
 
 
 def bus_stop():
-    """[(mesh, foot, free space needed around the foot)]: shelter, its glass and a bench on scene.PADS.
-    See-through meshes carry the field "glass"."""
+    """The bus stops of scene.PADS as props (mesh, foot, how far it reaches from its foot [m]): each shelter as two
+    props, its parts and its glass (marked with the field "glass", to be drawn see-through), and each bench."""
     out = []
     parts, panes = shelter()
     for x0, y0, x1, y1, what, facing in scene.PADS:
@@ -260,7 +283,9 @@ def bus_stop():
 
 
 def trees(grass, seed=7, density=1 / 30):
-    """Trees at random places on the grass: made up, not in the map. None without the tree models in TREES."""
+    """Trees at random places on the `grass` shape, about one per 1/density square meters, at least TREE_SPACING
+    apart. They are not in the map. The fixed seed puts them at the same places every time. No trees if the folder
+    TREES does not exist."""
     if not os.path.isdir(TREES):
         return []
     rng, inner = np.random.default_rng(seed), grass.buffer(-TREE_MARGIN)
@@ -277,7 +302,7 @@ def trees(grass, seed=7, density=1 / 30):
     return [(tree(rng).translate((0, 0, scene.GRASS_H)), tuple(p)) for p in feet]
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":      # lists the signs and posts near the cut_in_087 scene, to check how they are read
     for i in read_map():
         if 845 < i[1] < 872 and 1695 < i[2] < 1800 and "post_60" not in i[0]:
             print(i[0][:45].ljust(46), *(f"{v:7.1f}" for v in i[1:5]), "faces", round(math.degrees(i[5]) % 360))

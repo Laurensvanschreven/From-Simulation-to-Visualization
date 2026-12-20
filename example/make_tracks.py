@@ -1,15 +1,19 @@
-"""Writes the example's tracks as CSV files (t, x, y, yaw, speed in map coordinates), the input any source can give:
-the shuttle and the pickup of the JRC run cut_in_087, and a second car that drives the pickup's path 3 s later.
-./run.sh example/make_tracks.py   then   ./run.sh animate.py example"""
+"""Writes the tracks of the "example" scene as CSV files, the input format for your own data (see the README):
+one file per road user with the columns t, x, y, yaw, speed, in map coordinates.
+
+The tracks are the shuttle and the pickup of the JRC run cut_in_087, plus a second pickup that drives exactly the same
+path 3 seconds later, to show a scene with more than two road users.
+
+    ./run.sh example/make_tracks.py     then     ./run.sh animate.py example"""
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-import scene  # noqa: F401  (puts the shuttle code on the path, for road_users.jrc)
+import scene  # noqa: F401  (makes the shuttle model's code importable, which road_users.jrc needs)
 import road_users
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LATER = 3.0                                     # the second car: the pickup's drive this much later [s]
+LATER = 3.0                                     # how much later the second pickup follows the first [s]
 
 shuttle, car = road_users.jrc("cut_in/cut_in_087")[:2]
 os.makedirs(os.path.join(HERE, "tracks"), exist_ok=True)

@@ -1,5 +1,6 @@
-"""Right half: the 3D shuttle driving the same drive, its four wheels steered the way they roll, the turning center
-and its lines on the ground."""
+"""The right half of the bicycle model animation: the 3D shuttle driving the same drive on a grid, its four wheels
+steered and rolling the way the bicycle model says, with the turning center, its lines to the wheels and the circle
+driven drawn on the ground. The camera follows the shuttle."""
 import numpy as np
 import pyvista as pv
 from shapely.geometry import LineString, MultiLineString, Point, box
@@ -10,17 +11,19 @@ import vehicles
 from bike import E, GHOST, L, PATH, TURN, geometry, heading, real_wheels, wheel_angle
 from diagram import FOLLOW, GRID
 
-PANEL = (960, 1080)
-HALF = 7.4                                   # half the picture's height [m]
-AZ, EL = -112., 36.                          # the camera: from south-south-west, this high [deg]
-SUN = np.array([.45, -.55, 1.0])
+PANEL = (960, 1080)                          # the size of this half [px]
+HALF = 7.4                                   # the map distance from the middle of the picture to its top edge [m]
+AZ, EL = -112., 36.                          # the camera: the direction it looks from (counterclockwise from east)
+                                             # and its height above the horizon [deg]
+SUN = np.array([.45, -.55, 1.0])             # the direction toward the sun
 GROUND, GRID_COLOR = "#f3f4f6", "#dcdfe4"
-WHEEL_R = .31                                # the 3D shuttle's wheels (vehicles.shuttle)
-WHEEL_PARTS = 8                              # tyre, rim, hub, five spokes
+WHEEL_R = .31                                # radius of the 3D shuttle's wheels (vehicles.shuttle) [m]
+WHEEL_PARTS = 8                              # meshes per wheel: tyre, rim, hub and five spokes
 
 
 def matrix(rot_z=0., at=(0, 0, 0), spin_y=0., about=(0, 0, 0)):
-    """Turn by spin_y about the y axis and rot_z about the z axis, both through `about`, then move to `at`."""
+    """A 4x4 transform: first spin by spin_y [rad] about the y axis (a wheel rolling), then turn by rot_z [rad] about
+    the z axis (steering and heading), both through the point `about`, then move to `at`."""
     cy, sy, cz, sz = np.cos(spin_y), np.sin(spin_y), np.cos(rot_z), np.sin(rot_z)
     Ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
     Rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
@@ -31,6 +34,8 @@ def matrix(rot_z=0., at=(0, 0, 0), spin_y=0., about=(0, 0, 0)):
 
 
 class Stage:
+    """The 3D half: built once, then picture(t) draws the frame at time t."""
+
     def __init__(self, motion):
         self.motion = motion
         pl = self.pl = pv.Plotter(off_screen=True, window_size=PANEL, lighting="none")
@@ -52,7 +57,8 @@ class Stage:
         body, wheels = parts[:-4 * WHEEL_PARTS], parts[-4 * WHEEL_PARTS:]
         self.light_parts = scene.light_meshes(parts)
         self.body = [self.add(m, c) for m, c in body]
-        # vehicles.wheels: rear axle first, right wheel first; one wheel is WHEEL_PARTS parts in a row
+        # the wheels, to steer and spin each one: vehicles.wheels gives the rear axle first, the right wheel first,
+        # each wheel as WHEEL_PARTS meshes in a row
         self.wheels = []
         for k, (ax, side) in enumerate(((-1.4, -1), (-1.4, 1), (1.4, -1), (1.4, 1))):
             group = wheels[k * WHEEL_PARTS:(k + 1) * WHEEL_PARTS]
@@ -63,17 +69,20 @@ class Stage:
         pl.enable_anti_aliasing("ssaa")
 
     def add(self, mesh, color):
+        """Adds a mesh in one color, or in its own "rgb" colors if color is None; returns the actor."""
         kw = dict(scalars="rgb", rgb=True, smooth_shading=True) if color is None else dict(color=color)
         return self.pl.add_mesh(mesh, ambient=.30, diffuse=.78, specular=.12, specular_power=20, render=False,
                                 reset_camera=False, **kw)
 
     def flat(self, shape, z, color, opacity=1.):
+        """Draws a flat shape on the ground at height z for this frame only."""
         m = scene.flat(shape, z)
         if m is not None:
             self.moving.append(self.pl.add_mesh(m, color=color, opacity=opacity, lighting=False, render=False,
                                                 reset_camera=False))
 
     def picture(self, t):
+        """The frame at time t as an RGB image of PANEL size."""
         for a in self.moving:
             self.pl.remove_actor(a, render=False)
         self.moving = []
@@ -97,7 +106,7 @@ class Stage:
         turning = min(1., abs(np.degrees(delta)) / 2.)
         if icr is not None and turning > 0:
             R = abs(L / np.tan(delta))
-            reach = min(np.pi, 30. / R)                      # the circle I drives on, 30 m either way of I
+            reach = min(np.pi, 30. / R)                      # the circle I drives on: at most 30 m either way of I
             start = np.arctan2(*(I - icr)[::-1])
             arc = icr + R * np.column_stack([np.cos(a := start + np.linspace(-reach, reach, 240)), np.sin(a)])
             self.flat(LineString(arc).buffer(.03), .015, TURN, .35 * turning)

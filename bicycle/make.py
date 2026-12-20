@@ -1,4 +1,6 @@
-"""The bicycle-model animation: the model (left) and the 3D shuttle (right) driving the same turns.
+"""The bicycle model animation: on the left the model as a diagram with its symbols (diagram.py), on the right the
+3D shuttle driving the same drive, its wheels steered the way they roll (model3d.py). For teaching the model.
+
 ./run.sh bicycle/make.py               ->  bicycle/out/bicycle_model.mp4
 ./run.sh bicycle/make.py 9.5 26        ->  stills at those times, bicycle/out/frame_<t>s.png"""
 import os
@@ -12,16 +14,18 @@ import numpy as np
 
 from bike import DURATION, FPS, HERE
 
-DIVIDER = "#e1e4e8"
+DIVIDER = "#e1e4e8"                # the line between the two halves
 
 
 def side_by_side(left, right):
+    """The two halves as one image, with a thin dividing line."""
     img = np.concatenate([left, right], axis=1)
     img[:, left.shape[1] - 1:left.shape[1] + 1] = [int(DIVIDER[i:i + 2], 16) for i in (1, 3, 5)]
     return img
 
 
 def render(job):
+    """Renders some frames as PNG files into `folder` (None: stills into bicycle/out/); runs in its own process."""
     folder, frames = job
     from PIL import Image
     import diagram

@@ -1,17 +1,26 @@
-"""Simplified single-color 3D models of the EZ10 shuttle and the Nissan Navara pickup.
-Origin: body center on the ground, x forward, y left, z up [m]."""
-import os
+"""The 3D models of the road users, made entirely in code: the EZ10 shuttle, a Nissan Navara pickup, a cyclist and a
+walking child. Units are meters; x points forward, y left and z up; the origin is on the ground under the middle.
+
+How a vehicle body is made: its outline is drawn three times as a flat shape, from the side, from above and from
+the front. Each outline gives a signed distance field on a 3D grid (negative inside), and the body is where all three
+are negative, with the edges rounded where they meet (solid). The zero level of that field becomes the surface mesh
+(surface). Windows and wheel arches are carved into the field before meshing (recess, carve_arches).
+
+Details are then added in two ways: painted onto the body as colors per point (paint), or laid on its faces as thin
+plates (layer), placed with Surface, which knows where the body's outside is. Wheels are separate cylinders.
+
+A model is a list of (mesh, color) parts; color None means the mesh has its own colors ("rgb")."""
 import numpy as np
 import colors
 import pyvista as pv
 import shapely
 from shapely.geometry import LineString, Point, Polygon, box
 
-H = 0.02                                   # grid step of the body surface
+H = 0.02                                   # grid spacing of the distance fields: the detail of the body [m]
 
 
 def sd(poly, u, v):
-    """Signed distance to a 2D polygon on the grid u x v (negative inside)."""
+    """The signed distance [m] from every point of the grid u x v to the outline of a 2D polygon, negative inside."""
     U, V = np.meshgrid(u, v, indexing="ij")
     p = shapely.points(U.ravel(), V.ravel())
     d = shapely.distance(poly.exterior, p)
@@ -19,7 +28,8 @@ def sd(poly, u, v):
 
 
 def smax(a, b, k):
-    """Maximum with a rounded edge of size k."""
+    """The larger of two distance fields (the intersection of the two shapes), with the edge where they meet
+    rounded over about k meters."""
     h = np.maximum(k - np.abs(a - b), 0) / k
     return np.maximum(a, b) + h * h * k / 4
 
@@ -29,12 +39,14 @@ def rounded(poly, r):
 
 
 def solid(side, top, front, x, y, z, k):
-    """The body whose side (x, z), top (x, y) and front (y, z) outlines are given."""
+    """The distance field of a body on the grid x, y, z: inside where it is inside the side outline (x, z), the top
+    outline (x, y) and the front outline (y, z), with edges rounded over k meters."""
     s, t, f = sd(side, x, z)[:, None, :], sd(top, x, y)[:, :, None], sd(front, y, z)[None]
     return smax(smax(s, t, k), f, k)
 
 
 def surface(d, x, y, z):
+    """The surface of a distance field d on the grid x, y, z (where it is 0) as a smooth triangle mesh."""
     g = pv.ImageData(dimensions=d.shape, spacing=(H, H, H), origin=(x[0], y[0], z[0]))
     g["d"] = d.ravel(order="F")
     m = g.contour([0.0], scalars="d", method="flying_edges")
@@ -43,17 +55,20 @@ def surface(d, x, y, z):
 
 
 def inside(poly, u, v):
-    """1 inside the polygon, 0 outside, blended over one grid step."""
+    """For points (u, v): 1 inside the polygon, 0 outside, blending over one grid step, for anti-aliased painting."""
     p = shapely.points(u, v)
     d = shapely.distance(poly.exterior, p)
     return np.clip(0.5 - np.where(shapely.contains(poly, p), -d, d) / H, 0, 1)
 
 
 def rgb(h):
+    """A hex color as an array of three numbers 0-255."""
     return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], float)
 
 
 def paint(mesh, color, layers):
+    """Colors the mesh per point: the base color, then each (weight per point, color) layer painted over it, a weight
+    of 1 fully covering what is below. Stored as "rgb"."""
     c = np.tile(rgb(color), (mesh.n_points, 1))
     for weight, layer_color in layers:
         c += weight[:, None] * (rgb(layer_color) - c)
@@ -62,7 +77,9 @@ def paint(mesh, color, layers):
 
 
 def wheels(axles, half_width, r, w, spokes=0, rim=colors.HUB, spoke=colors.RIM):
-    """Tyre, rim and hub; with `spokes`, a dark rim with that many light spokes, like alloy wheels."""
+    """Four wheels as (mesh, color) parts: on each axle (x positions) one left and one right, of radius r and width w,
+    their outer side at half_width from the middle. Each is a tyre, a rim and a hub; with `spokes`, the rim is
+    dark with that many light spokes, like alloy wheels."""
     out = []
     for ax in axles:
         for s in (-1, 1):
@@ -79,6 +96,8 @@ def wheels(axles, half_width, r, w, spokes=0, rim=colors.HUB, spoke=colors.RIM):
 
 
 def carve_arches(d, axles, r, wheel_r, depth_from, x, y, z):
+    """Cuts round wheel arches of radius r into the body's distance field d, around each axle, from depth_from
+    (distance from the middle) outward, so the wheels can be seen."""
     X, Z = np.meshgrid(x, z, indexing="ij")
     Y = np.abs(y)[None, :, None]
     for ax in axles:
@@ -87,17 +106,19 @@ def carve_arches(d, axles, r, wheel_r, depth_from, x, y, z):
     return d
 
 
-WINDOW_DEPTH = 0.06                         # how far the windows lie inside the body
+WINDOW_DEPTH = 0.06                         # how deep the windows are set into the body [m]
 
 
 def recess(d, outline, where, face=None):
-    """Sinks a window into the body: `outline` its signed distance, `where` the side it is on,
-    `face` the signed distance to the face it lies in (default: the whole body)."""
+    """Sets a window WINDOW_DEPTH deep into the body's distance field d. outline: the window's own distance field;
+    where: a field that is negative only on the side of the body it is on; face: the distance field of the face it
+    lies in (by default the whole body)."""
     face = d if face is None else face
     return np.maximum(d, -np.maximum(np.maximum(outline, where), -(face + WINDOW_DEPTH)))
 
 
 def split(mesh):
+    """The points and normals of a mesh, and which points face sideways (the vehicle's sides)."""
     n, p = mesh.point_data["Normals"], mesh.points
     sideways = np.abs(n[:, 1]) > 0.6
     return p, n, sideways
@@ -105,7 +126,7 @@ def split(mesh):
 
 
 def plate(shape, t):
-    """A flat shape in (u, v) as a solid t thick along w: [points (u, v, w)], faces."""
+    """A flat shapely shape in the (u, v) plane as a solid plate t thick along w: (points as (u, v, w), faces)."""
     pts, faces, n = [], [], 0
     for p in getattr(shape, "geoms", [shape]):
         if p.is_empty or p.area < 1e-6:
@@ -126,15 +147,17 @@ def plate(shape, t):
 
 
 def layer(shape, t, place):
-    """A plate t thick laid on a body face: place(u, v, w) -> (x, y, z)."""
+    """A detail laid on a face of the body: the flat shape as a plate t thick, put in place by the function
+    place(u, v, w) -> (x, y, z), which maps the plate's coordinates onto that face (see Surface)."""
     p, f = plate(shape, t)
     return pv.PolyData(np.column_stack(place(p[:, 0], p[:, 1], p[:, 2])), f).compute_normals(
         split_vertices=True, feature_angle=30)
 
 
 class Surface:
-    """Where a body made by `solid` ends, seen from outside along each axis, to lay parts on. Between grid
-    points the crossing is interpolated; where a line misses the body, the nearest place it hits counts."""
+    """Where the outside of a body made by `solid` is, as seen from the front, rear, left, right and top: for every
+    point of that view, how far the body reaches. Used to lay details exactly on its curved faces. Between grid points
+    the surface is interpolated; where the line of sight misses the body, the nearest point that hits it is used."""
 
     def __init__(self, d, x, y, z):
         from scipy.ndimage import distance_transform_edt
@@ -168,8 +191,9 @@ class Surface:
 
 
 def shuttle(color=colors.SHUTTLE, glass=colors.SHUTTLE_WINDOWS):
-    """EasyMile EZ10: 4.05 x 1.892 m (params/vehicle.yaml), wheelbase 2.80 m; height estimated.
-    The same at both ends (it drives both ways); the sliding door on the right, as in photos."""
+    """The EasyMile EZ10 shuttle: 4.05 x 1.892 m with a 2.80 m wheelbase, as in the shuttle model's parameters; the
+    height is estimated and the shape follows photos. Both ends are the same, as it drives both ways; the sliding door is on the
+    right. Returns (mesh, color) parts, ending with the four wheels."""
     L, W, HT, R = 4.05, 1.892, 2.62, 0.31
     x, y, z = np.arange(-2.2, 2.2, H), np.arange(-1.1, 1.1, H), np.arange(0.1, 3.0, H)
     h = L / 2
@@ -234,7 +258,8 @@ def shuttle(color=colors.SHUTTLE, glass=colors.SHUTTLE_WINDOWS):
 
 
 def shuttle_layers(h, W, HT, R, door, wins, mid, shield, panel_shape, color, surf):
-    """The parts that stand out of the shuttle body, as layers on its faces."""
+    """The details of the shuttle laid on its body's faces: windscreen frames, black panels with lamps, sensors,
+    bumpers, door and window frames, wheel arch rims, markers and the roof parts."""
     dark, sensor = colors.SHUTTLE_PANEL, colors.SENSOR
     out = []
 
@@ -290,8 +315,9 @@ def shuttle_layers(h, W, HT, R, door, wins, mid, shield, panel_shape, color, sur
 
 
 def pickup_made(color=colors.CAR, glass=colors.CAR_WINDOWS):
-    """Nissan Navara D23 double cab: 5.33 x 1.85 m (preprocessing/recordings/pipeline.py);
-    wheelbase 3.15 m and height 1.84 m from general knowledge, the shape by eye."""
+    """A Nissan Navara D23 double cab pickup, the other vehicle in the JRC tests: 5.33 x 1.85 m as in the data, with
+    a 3.15 m wheelbase and 1.84 m height typical for this model; the shape follows photos. Returns
+    (mesh, color) parts."""
     L, W, R = 5.33, 1.85, 0.375
     x, y, z = np.arange(-2.8, 2.8, H), np.arange(-1.15, 1.15, H), np.arange(0.2, 2.0, H)
     h = L / 2
@@ -348,8 +374,8 @@ def tube(points, r, c):
 
 
 def pickup_layers(h, W, axles, R, color, surf):
-    """The parts that stand out of the pickup body, after photos of the Navara PRO-4X: grille, lamps,
-    bumpers, wheel arch flares, side steps, roof rails and a sport bar behind the cab."""
+    """The details of the pickup laid on its body, after photos of the Navara PRO-4X: grille, lamps, bumpers, wheel
+    arch flares, side steps, roof rails and a sport bar behind the cab."""
     black, trim, lamp = colors.SHUTTLE_PANEL, colors.CAR_TRIM, colors.HEADLIGHT
     out = []
 
@@ -407,7 +433,8 @@ def pickup_layers(h, W, axles, R, color, surf):
 
 
 def child(walked, pace, color=colors.CAR):
-    """A child of 1.2 m looking to +x, as one mesh; walked: distance so far [m], pace: 0 standing, 1 walking."""
+    """A child 1.2 m tall facing +x, as one mesh with its own colors. Arms and legs swing with the distance walked
+    [m]; pace sets how far, from 0 (standing still) to 1 (walking)."""
     swing = np.sin(2 * np.pi * walked / 1.0) * pace
     parts = [pv.ParametricEllipsoid(.12, .145, .24).translate((0, 0, .74)), pv.Sphere(radius=.135, center=(.01, 0, 1.08)),
              pv.Cylinder(center=(0, 0, .95), direction=(0, 0, 1), radius=.05, height=.14)]
@@ -426,66 +453,13 @@ def child(walked, pace, color=colors.CAR):
     return m
 
 
-# the downloaded Nissan Frontier 2004 model (assets/frontier_raw.npz, from blender/import_model.py):
-# interior left out, materials to the flat colors, scaled to the Navara's length, x forward, y left
-FRONTIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "frontier_raw.npz")
-INTERIOR = ("banco", "carpete", "cores", "leather", "tablero", "farol", "vwpassat", "white.002", "Matte__FFFFFFFF|",
-            "farosv2__trans_FL_", "farosv2__trans_FR_", "Matte__FF050505", "Matte__FF555555")
-
-
-def frontier_color(name):
-    obj, mat = name.split("|")
-    if obj in ("vehiclegeneric256__spec_.004", "vehiclegeneric256__spec_.011", "siyah"):   # bed and tailgate inside
-        return colors.CAR
-    if "Solar_Eclipse" in mat:
-        return colors.CAR
-    if mat.startswith("Matte_Black"):
-        return colors.TYRE
-    if "Aluminum_Polished" in mat:
-        return colors.RIM
-    if "Emissive" in mat or "Grey_#4" in mat:
-        return colors.HEADLIGHT
-    if "Gloss_Red" in mat or "faro21" in mat:
-        return colors.TAILLIGHT
-    if "Gloss_Grey" in mat:
-        return colors.CAR_WINDOWS
-    if "FFFFFFFF" in mat:
-        return "#d9d9d6"
-    return colors.SHUTTLE_PANEL
-
-
-def frontier(keep=1.0):
-    """The pickup from the downloaded model; keep < 1 thins out its triangles to that share."""
-    z = np.load(FRONTIER)
-    n = len([k for k in z.files if k.startswith("tri")])
-    groups = {}
-    for i in range(n):
-        name = str(z[f"name{i}"])
-        if any(name.startswith(p) or p in name for p in INTERIOR):
-            continue
-        groups.setdefault(frontier_color(name), []).append(z[f"tri{i}"])
-    k = 5.33 / (2.57 + 2.72)
-    out = []
-    for c, tris in groups.items():
-        t = np.concatenate(tris).astype(float)
-        p = t.reshape(-1, 3)
-        p = np.column_stack([(p[:, 1] + .075) * k, -p[:, 0] * k, p[:, 2] * k])
-        faces = np.hstack([np.full((len(t), 1), 3), np.arange(len(p)).reshape(-1, 3)]).ravel()
-        m = pv.PolyData(p, faces).clean(tolerance=1e-5)
-        m = pv.PolyData(m.points, faces=m.faces)                   # triangles only: clean leaves lines of flat ones
-        if keep < 1 and m.n_cells > 400:
-            m = m.decimate(1 - keep)
-        out.append((m.compute_normals(split_vertices=True, feature_angle=35), c))
-    return out
-
-
 def pickup():
-    """The other road user: the handmade Navara (the downloaded Frontier cannot be shared)."""
+    """The other road user: the Navara pickup."""
     return pickup_made()
 
 
 def cyclist(color=colors.CAR):
-    """A rider on a bicycle, 1.8 m long, looking to +x, origin between the wheels on the ground."""
+    """A rider on a bicycle, 1.8 m long, facing +x, the origin on the ground between the wheels."""
     dark, R = colors.SHUTTLE_PANEL, .34
     out = []
     for x in (-.56, .56):

@@ -1,5 +1,7 @@
-"""Symbols painted on the road: arrows, BUS, STOP, bicycles, yield triangles.
-Place, direction and size are the map's; the shapes are drawn here."""
+"""Symbols painted on the road: lane arrows, the words BUS and STOP, bicycles and yield triangles.
+
+The OpenDRIVE map gives each symbol as an object with a name, a place, a direction and the size of its box, but not
+its shape. The shapes are drawn here as flat shapely polygons and stretched into the map's boxes."""
 import math
 import xml.etree.ElementTree as ET
 
@@ -14,13 +16,14 @@ from figures.draw.opendrive_marks import XODR_PATH, reference_line, to_local
 
 
 def fitted(shape, w, h):
-    """The shape stretched to w x h, centered at the origin."""
+    """The shape stretched to w x h meters, centered at the origin."""
     x0, y0, x1, y1 = shape.bounds
     return scale(translate(shape, -(x0 + x1) / 2, -(y0 + y1) / 2), w / (x1 - x0), h / (y1 - y0), origin=(0, 0))
 
 
 def arrow(forward, side):
-    """Seen by the driver, y ahead; side: -1 left, 1 right, 0 none. Meters, before stretching."""
+    """A lane arrow as the driver sees it, pointing to +y. forward: with a straight-on arrow; side: a turn arrow to
+    the left (-1), the right (1) or none (0). In meters, before it is stretched into the map's box."""
     parts = []
     if forward:
         parts += [Polygon([(-.07, 0), (.07, 0), (.07, 1.75), (-.07, 1.75)]), Polygon([(-.27, 1.7), (.27, 1.7), (0, 2.69)])]
@@ -32,14 +35,15 @@ def arrow(forward, side):
 
 
 def word(s):
+    """The text s as a polygon, in a bold font, 1 unit high."""
     out = Polygon()
     for ring in TextPath((0, 0), s, size=1, prop=FontProperties(family="DejaVu Sans", weight="bold")).to_polygons():
-        out = out.symmetric_difference(Polygon(ring).buffer(0))          # holes inside letters
+        out = out.symmetric_difference(Polygon(ring).buffer(0))          # keeps the holes in letters such as O and B
     return out
 
 
 def bicycle():
-    """Wheels, diamond frame, saddle and handlebar; 1.8 wide, 1.06 high."""
+    """A bicycle symbol: wheels, frame, saddle and handlebar; about 1.8 wide and 1.06 high."""
     rear, front, pedals, seat, head = (-.54, .36), (.54, .36), (-.08, .34), (-.24, .80), (.36, .80)
     wheels = [Point(p).buffer(.36).difference(Point(p).buffer(.285)) for p in (rear, front)]
     lines = [[rear, pedals, head, seat, rear], [pedals, seat, (-.29, .95)], [front, (.32, .98), (.50, 1.02)]]
@@ -47,11 +51,13 @@ def bicycle():
     return unary_union(wheels + [LineString(p).buffer(.036, join_style="round") for p in lines] + [saddle])
 
 
-BICYCLES = False                                 # left out for now
-BICYCLE_STRETCH = 1.5                            # along the road; the map's box would make it 3, too long to recognize
+BICYCLES = False                                 # draw the bicycle symbols of the map (off: they are hard to read)
+BICYCLE_STRETCH = 1.5                            # how much a bicycle is stretched along the road; the map's box would
+                                                 # stretch it about 3 times, too long to recognize
 
 
-# name in the map: (shape, whether the symbol's top points along the object's heading or to its right)
+# the symbols, by their name in the map (without "Stencil_"): (shape, True if the top of the symbol points along the
+# object's heading in the map, False if it points to the heading's right)
 KINDS = {"Arrow_forward": (arrow(1, 0), False), "Arrow_left": (arrow(0, -1), False), "Arrow_right": (arrow(0, 1), False),
          "Arrow_Forward_left": (arrow(1, -1), False), "Arrow_Forward_right": (arrow(1, 1), False),
          "BUS": (word("BUS"), True), "Stop": (word("STOP"), True), "Bycicle_way_02": (bicycle(), False),
@@ -59,6 +65,7 @@ KINDS = {"Arrow_forward": (arrow(1, 0), False), "Arrow_left": (arrow(0, -1), Fal
 
 
 def painted(area):
+    """All symbols of the map within `area` (a shapely shape, map coordinates), as one shape."""
     out = []
     for road in ET.parse(XODR_PATH).getroot().findall("road"):
         ss, xy, h = reference_line(road)
@@ -69,10 +76,11 @@ def painted(area):
                 continue
             if kind is None or not (o.get("name") or "").startswith("Stencil_"):
                 continue
+            # OpenDRIVE places objects along a road's reference line: s along it, t to the left of it
             s, t = float(o.get("s")), float(o.get("t"))
             a = float(np.interp(s, ss, h))
             p = np.array([[np.interp(s, ss, xy[:, 0]) - t * math.sin(a), np.interp(s, ss, xy[:, 1]) + t * math.cos(a)]])
-            q = to_local(np.vstack([p, p + [[math.cos(a), math.sin(a)]]]))
+            q = to_local(np.vstack([p, p + [[math.cos(a), math.sin(a)]]]))     # the place and heading in map coordinates
             a = math.atan2(*(q[1] - q[0])[::-1]) + float(o.get("hdg") or 0)
             along, across = float(o.get("length")), float(o.get("width"))
             shape, ahead = kind

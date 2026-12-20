@@ -1,5 +1,10 @@
-"""Writes the scene at one moment for blender/render.py:
-./run.sh blender/export.py <scene> <time> out.npz"""
+"""Saves a scene at one moment for rendering in Blender (blender/render.py).
+
+    ./run.sh blender/export.py <scene> <time> out.npz
+
+The scene is built and drawn exactly as for a normal frame; then every visible mesh is saved with its corners
+(already moved into place), triangles, colors and a kind (body, part, ground, grass, glass, trail, mark or prop) that
+tells render.py which material to give it. The camera and the sun are saved too."""
 import os
 import sys
 sys.path.insert(0, os.getcwd())
@@ -11,12 +16,13 @@ import scene
 import view
 
 name, t, out = sys.argv[1], float(sys.argv[2]), sys.argv[3]
-scene.shadow_parts = lambda *a: []                        # Blender makes the shadows itself
+scene.shadow_parts = lambda *a: []                        # no drawn shadows: Blender casts real ones
 v = view.View(name)
 blades, make = [], v.grass.mesh
 
 
 def remember(*args):
+    """Keeps the grass mesh drawn for this frame, to recognize it among the meshes below."""
     blades.append(make(*args))
     return blades[-1]
 
@@ -28,7 +34,8 @@ data, n = {}, 0
 
 
 def put(mesh, color, kind, matrix=None):
-    """One object: corners, triangles, color per corner (0-1, as on screen), kind of surface."""
+    """Adds one object to the file: corners (moved by `matrix`, a 4x4 transform, if given), triangles, a color per
+    corner (0 to 1, from the mesh's own colors or else from `color`), opacity per corner, and its kind."""
     global n
     m = mesh if isinstance(mesh, pv.PolyData) else mesh.extract_surface(algorithm=None)
     m = m.triangulate()
@@ -42,11 +49,13 @@ def put(mesh, color, kind, matrix=None):
     n += 1
 
 
+# the road users: their parts with the transform that places them in this frame
 for k, parts in enumerate(v.parts):
     for j, (mesh, color) in enumerate(parts):
         if not v.actors[k][j].visibility:
             continue
         put(mesh, color, "body" if j == 0 else "part", np.asarray(v.actors[k][j].user_matrix))
+# everything else drawn this frame: road block, grass, props, trails, shadows, the marker
 for a in v.moving:
     mesh = a.mapper.dataset
     if "rgba" in mesh.point_data:
