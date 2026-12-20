@@ -36,7 +36,7 @@ All twelve scenario types of the recordings as a moving grid, with a tour throug
 
 ![grid tour](media/grid_tour.gif)
 
-Simulation against reality: the shuttle model driving a recorded pedestrian crossing (solid), with the real shuttle as a see-through ghost:
+Simulation against reality: the shuttle model driving a recorded pedestrian crossing (solid), with the real shuttle as a see-through ghost (`compare/make.py`):
 
 ![simulation against the real shuttle](media/compare.gif)
 
@@ -102,6 +102,7 @@ workspace/
 │   ├── bicycle/                          # the bicycle model animation
 │   ├── mpc/                              # the MPC animations
 │   ├── brake/                            # the emergency braking animation
+│   ├── compare/                          # simulation against the real shuttle
 │   ├── grid.py, grid_anim.py             # all scenario types as a grid, still and moving
 │   ├── blender/                          # optional ray-traced stills
 │   └── out/                              # renders appear here
@@ -161,7 +162,13 @@ The scenes are listed in `scenes.py`: `cut_in`, `cut_in_087`, `intersection` and
 ./run.sh brake/make.py                  # -> brake/out/brake.mp4
 ```
 
-These three simulate the drive the first time and keep it in their `cache/` folder; delete that folder to simulate again.
+MPC and braking simulate the drive the first time and keep it in their `cache/` folder; delete that folder to simulate again.
+
+`compare/` puts the shuttle model's drive of a recorded run next to the real shuttle's, in one scene: the model as the solid shuttle, the real one as a see-through ghost. If the model hits the other road user, a gray puddle shows where. Other runs are listed in `SCENARIOS` at the top of the file.
+
+```sh
+./run.sh compare/make.py                # -> compare/out/compare.mp4
+```
 
 ### High-quality stills with Blender (optional)
 

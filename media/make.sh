@@ -26,6 +26,8 @@ ffmpeg -y -loglevel error -ss 4 -t 11 -i bicycle/out/bicycle_model.mp4 -vf \
 ./run.sh mpc/loop.py && ffmpeg -y -loglevel error -i mpc/out/mpc_loop.mp4 -vf \
   "fps=10,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=48:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" \
   media/mpc_loop.gif
+# simulation against the real shuttle
+./run.sh compare/make.py && ffmpeg -y -loglevel error -i compare/out/compare.mp4 -vf "$F" media/compare.gif
 # the moving grid's tour
 ./run.sh grid_anim.py tour && ffmpeg -y -loglevel error -i out/grid/tour.mp4 -vf \
   "fps=10,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
