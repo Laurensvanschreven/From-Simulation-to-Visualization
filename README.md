@@ -6,7 +6,7 @@ Although originally developed to visualize automated shuttle behaviour, the work
 
 The README below explains how the workflow is structured, how the scenes are generated, and how you can adapt it to your own data. Feel free to use, modify, and extend the workflow for your own projects.
 
-If you find this work useful in your research or projects, please consider citing this repository.
+If you use this workflow or animations made with it in a publication, presentation or course, please cite this repository (see `CITATION.cff`).
 
 ## Results
 
