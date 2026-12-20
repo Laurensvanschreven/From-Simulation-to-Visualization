@@ -4,6 +4,8 @@ This repository presents the workflow I developed to create 3D animations for a 
 
 Although originally developed to visualize automated shuttle behaviour, the workflow can be adapted to other use cases, particularly for communicating simulation results, experimental data, or dynamic processes. In my case, the animations were primarily built from detailed map data and recorded vehicle trajectories.
 
+The workflow was built around an existing dataset: recorded test drives of an automated shuttle and a detailed map of the test site, read through the code of an earlier project. The examples in this repository show it working on that data.
+
 The README below explains how the workflow is structured, how the scenes are generated, and how you can adapt it to your own data. Feel free to use, modify, and extend the workflow for your own projects.
 
 If you use this workflow or animations made with it in a publication, presentation or course, please cite this repository (see `CITATION.cff`).
@@ -29,6 +31,20 @@ The kinematic bicycle model, as a diagram and on the 3D shuttle driving the same
 Three road users from CSV files (`example`):
 
 ![example](media/example_fixed.gif)
+
+All twelve scenario types of the recordings as a moving grid, with a tour through three of them (`grid_anim.py`):
+
+![grid tour](media/grid_tour.gif)
+
+Model predictive control (MPC): the shuttle model's own plans, as a diagram and on the 3D scene (`mpc/make.py`), and as a loop on a grid (`mpc/loop.py`):
+
+![mpc](media/mpc.gif)
+
+![mpc loop](media/mpc_loop.gif)
+
+Emergency braking: the shuttle's safety zones grow with its speed and light up when a car enters them (`brake/make.py`):
+
+![braking](media/brake.gif)
 
 The GIFs are rendered by `media/make.sh`.
 
@@ -59,6 +75,8 @@ There are two camera views:
 
 ## Setup
 
+Developed and tested on macOS (Apple silicon). The Python code should run on Linux and Windows too, but that is untested; the optional Blender renderer uses the Apple GPU (see `blender/render.py` to change that).
+
 You need [uv](https://docs.astral.sh/uv/) and [ffmpeg](https://ffmpeg.org). The road is read through the code of the [shuttle model](https://github.com/Laurensvanschreven/From-Proving-Ground-to-Simulation-A-Two-Dimensional-Behavior-Model-of-an-Automated-Shuttle), so that repository and its data sit next to this one.
 
 1. Create a folder for everything, for example `workspace/`, and clone both repositories into it:
@@ -84,6 +102,9 @@ workspace/
 │   │   └── models/                       # the vehicles and props as OBJ files
 │   ├── example/                          # road users from CSV files
 │   ├── bicycle/                          # the bicycle model animation
+│   ├── mpc/                              # the MPC animations
+│   ├── brake/                            # the emergency braking animation
+│   ├── grid.py, grid_anim.py             # all scenario types as a grid, still and moving
 │   ├── blender/                          # optional ray-traced stills
 │   └── out/                              # renders appear here
 ├── From-Proving-Ground-to-Simulation-A-Two-Dimensional-Behavior-Model-of-an-Automated-Shuttle/
@@ -123,6 +144,26 @@ The scenes are listed in `scenes.py`: `cut_in`, `cut_in_087`, `intersection` and
 ./run.sh bicycle/make.py                # the video  -> bicycle/out/bicycle_model.mp4
 ./run.sh bicycle/make.py 9.5 26         # frames at those times
 ```
+
+`grid.py` picks one run and one moment for each of the twelve scenario types in the recordings and shows them as a grid of stills. `grid_anim.py` makes the grid move: every tile loops its own run, and a camera tour zooms into three examples, which then play full screen.
+
+```sh
+./run.sh grid.py                        # the still grid  -> out/grid_block.png
+./run.sh grid_anim.py loop              # the moving grid -> out/grid/grid_loop.mp4
+./run.sh grid_anim.py tour              # the tour        -> out/grid/tour.mp4
+```
+
+`mpc/` shows how the shuttle model's model predictive controller plans. The model drives a right turn at the intersection, and every plan it makes is kept (`mpc/record.py`). `mpc/make.py` shows each plan as a diagram with its speed and steering over the horizon, next to the 3D scene with the same plan on the road. `mpc/loop.py` shows the plan-and-apply cycle on a plain grid, slowed down where the turn starts.
+
+`brake/` shows the shuttle's safety zones in a made-up emergency, simulated with the shuttle model: the shuttle speeds up, a car pulls out and crosses, and the outer area and the safety corridor light up as the shuttle slows and stops.
+
+```sh
+./run.sh mpc/make.py                    # -> mpc/out/mpc.mp4
+./run.sh mpc/loop.py                    # -> mpc/out/mpc_loop.mp4
+./run.sh brake/make.py                  # -> brake/out/brake.mp4
+```
+
+These three simulate the drive the first time and keep it in their `cache/` folder; delete that folder to simulate again.
 
 ### High-quality stills with Blender (optional)
 

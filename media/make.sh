@@ -22,4 +22,15 @@ ffmpeg -y -loglevel error -i out/intersection_zoom.mp4 -vf "$F" media/intersecti
 ffmpeg -y -loglevel error -ss 4 -t 11 -i bicycle/out/bicycle_model.mp4 -vf \
   "fps=10,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
   media/bicycle_model.gif
+# braking and MPC (simulated with the shuttle model the first time)
+./run.sh brake/make.py && ffmpeg -y -loglevel error -i brake/out/brake.mp4 -vf "$F" media/brake.gif
+./run.sh mpc/make.py && ffmpeg -y -loglevel error -i mpc/out/mpc.mp4 -vf "$F" media/mpc.gif
+# the MPC loop turns its camera, so the whole picture changes every frame: fewer colors, no dithering
+./run.sh mpc/loop.py && ffmpeg -y -loglevel error -i mpc/out/mpc_loop.mp4 -vf \
+  "fps=10,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=48:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" \
+  media/mpc_loop.gif
+# the moving grid's tour
+./run.sh grid_anim.py tour && ffmpeg -y -loglevel error -i out/grid/tour.mp4 -vf \
+  "fps=10,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+  media/grid_tour.gif
 ls -lh media
