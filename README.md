@@ -36,15 +36,9 @@ All twelve scenario types of the recordings as a moving grid, with a tour throug
 
 ![grid tour](media/grid_tour.gif)
 
-Model predictive control (MPC): the shuttle model's own plans, as a diagram and on the 3D scene (`mpc/make.py`), and as a loop on a grid (`mpc/loop.py`):
-
-![mpc](media/mpc.gif)
+Model predictive control (MPC): the shuttle model's own plans, drawn out and applied in a loop on a grid (`mpc/loop.py`):
 
 ![mpc loop](media/mpc_loop.gif)
-
-Emergency braking: the shuttle's safety zones grow with its speed and light up when a car enters them (`brake/make.py`):
-
-![braking](media/brake.gif)
 
 The GIFs are rendered by `media/make.sh`.
 
