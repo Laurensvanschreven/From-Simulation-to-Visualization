@@ -50,6 +50,7 @@ There are two camera views:
 - [Matplotlib](https://matplotlib.org): the outlines of the letters painted on the road
 - [Pillow](https://python-pillow.org): frames and the flat map of the zoom
 - [ffmpeg](https://ffmpeg.org): frames to video
+- [Blender](https://www.blender.org) (optional): ray-traced stills with Cycles, run as the Python package `bpy`
 - the tree models (OBJ) are read by a small reader of its own (`props.read_obj`)
 
 ## Setup
@@ -83,6 +84,15 @@ The scenes are listed in `scenes.py`: `cut_in`, `cut_in_087`, `intersection` and
 ```sh
 ./run.sh bicycle/make.py                # the video  -> bicycle/out/bicycle_model.mp4
 ./run.sh bicycle/make.py 9.5 26         # frames at those times
+```
+
+### High-quality stills with Blender (optional)
+
+The normal renderer is fast enough for video. For a single still with soft, ray-traced light and shadows, export the scene at one moment and render it in Blender's Cycles. `blender/get.sh` installs Blender as a Python package on its first run (several hundred MB).
+
+```sh
+./run.sh blender/export.py cut_in_087 30 out/cut_in_087_30.npz              # the scene at 30 s
+./blender/get.sh blender/render.py out/cut_in_087_30.png out/cut_in_087_30.npz 96   # 96 samples
 ```
 
 ## Your own data
